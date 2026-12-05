@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "functions": {
+    "api/*.js": { "maxDuration": 60 }
+  },
+  "headers": [
+    { "source": "/data/(.*)", "headers": [{ "key": "cache-control", "value": "public, max-age=300, s-maxage=3600" }] }
+  ]
+}

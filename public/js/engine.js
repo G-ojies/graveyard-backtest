@@ -21,9 +21,49 @@ export const DEFAULT_RULES = {
   stopLossPct: 30,
   maxHoldMin: 120,
   positionUsd: 100,
-  feePct: 0.25, // swap fee per side, percent
+  curveFeePct: 1.25, // pump.fun bonding curve fee per side, percent (assumption, see README)
+  ammFeePct: 0.25, // AMM pool fee per side, percent (assumption)
   networkFeeUsd: 0.01, // per swap
 };
+
+export const feeFor = (pool, r) => (pool.kind === 'curve' ? r.curveFeePct : r.ammFeePct);
+
+// Price of the quote asset in USD at time t, without lookahead.
+// pool.qs === 'USD' (USDC/USDT quote) => 1. SOL quote => close of the last
+// completed hour in pool.sol (hourly [hourStart, close] series, ascending).
+export function quoteUsdAt(pool, t) {
+  if (pool.qs === 'USD') return 1;
+  let v = null;
+  for (const [h, c] of pool.sol || []) {
+    if (h + 3600 > t) break;
+    v = c;
+  }
+  return v;
+}
+
+// Depth (total two-sided reserve in USD) used by the slippage model at time t,
+// given the pool price at t. All three paths are constant-product models:
+//  - pump.fun curve: constant product on virtual reserves with fixed K (read on
+//    chain from the pump.fun Global account): quoteReserve = sqrt(priceInQuote * K).
+//  - AMM pool: quote reserve now (CoinGecko reserve_in_usd / 2) scaled back to time t
+//    by sqrt(price ratio). Assumes no liquidity was added or removed. Pools that are
+//    drained today (< $50 reserve) return null: their history cannot be modelled.
+//  - pools with reserve observations (pool.obs) use the latest observation at or before t.
+export const DRAINED_USD = 50;
+export function depthAt(pool, t, priceUsd) {
+  if (pool.obs) return liquidityAt(pool.obs, t);
+  const qu = quoteUsdAt(pool, t);
+  if (!(qu > 0) || !(priceUsd > 0)) return null;
+  const pq = priceUsd / qu;
+  if (pool.kind === 'curve') {
+    if (!(pool.curveK > 0)) return null;
+    return 2 * Math.sqrt(pq * pool.curveK) * qu;
+  }
+  const f = pool.fin;
+  if (!f || !(f.r >= DRAINED_USD) || !(f.pq > 0) || !(f.qu > 0)) return null;
+  const qNow = f.r / 2 / f.qu;
+  return 2 * qNow * Math.sqrt(pq / f.pq) * qu;
+}
 
 export function decisionTime(createdAt, entryDelayMin) {
   const raw = createdAt + entryDelayMin * MINUTE;
@@ -67,18 +107,22 @@ export function simulatePool(pool, rules) {
     const chg = (P / first - 1) * 100;
     if (!(chg >= r.minFirstHourChangePct)) return { skip: 'momentum filter' };
   }
-  const L0 = liquidityAt(pool.obs, T);
-  if (L0 == null) return { skip: 'no liquidity observation' };
+  const fee = feeFor(pool, r);
+  const L0 = depthAt(pool, T, P);
+  if (L0 == null) return { skip: 'no depth model (pool drained today)' };
 
   // Entry: buy positionUsd of token. Value at mid of what we receive:
-  const buy = cpSwap(r.positionUsd, L0, r.feePct);
+  const buy = cpSwap(r.positionUsd, L0, fee);
   const qty = buy.outUsd / P; // tokens received
   const entryEffPrice = r.positionUsd / qty;
   const entrySlipUsd = buy.afterFee - buy.outUsd;
 
   const tp = r.takeProfitPct != null ? P * (1 + r.takeProfitPct / 100) : Infinity;
   const sl = r.stopLossPct != null ? P * (1 - r.stopLossPct / 100) : -Infinity;
-  const tEnd = T + r.maxHoldMin * MINUTE;
+  // A launchpad curve that graduates closes: the position is valued at the last curve
+  // price when the curve completes (the token keeps trading on its new pool).
+  const graduated = pool.g && pool.g > T && pool.g < T + r.maxHoldMin * MINUTE;
+  const tEnd = graduated ? pool.g : T + r.maxHoldMin * MINUTE;
 
   let exit = null;
   let lastClose = P;
@@ -99,12 +143,12 @@ export function simulatePool(pool, rules) {
     exit = {
       t: tEnd,
       price: lastClose,
-      reason: tradesAfter ? 'time exit' : 'time exit (no trades after entry)',
+      reason: graduated ? 'curve graduated' : tradesAfter ? 'time exit' : 'time exit (no trades after entry)',
     };
   }
-  const Lx = liquidityAt(pool.obs, exit.t);
+  const Lx = graduated && exit.reason === 'curve graduated' ? depthAt(pool, exit.t - MINUTE, exit.price) : depthAt(pool, exit.t, exit.price);
   const grossOutUsd = qty * exit.price; // value at mid
-  const sell = cpSwap(grossOutUsd, Lx ?? 0, r.feePct);
+  const sell = cpSwap(grossOutUsd, Lx ?? 0, fee);
   const exitSlipUsd = sell.afterFee - sell.outUsd;
   const proceeds = Math.max(0, sell.outUsd - r.networkFeeUsd);
   const cost = r.positionUsd + r.networkFeeUsd;
@@ -126,6 +170,7 @@ export function simulatePool(pool, rules) {
       exitImpactPct: sell.impactPct,
       reason: exit.reason,
       midReturn: exit.price / P - 1,
+      feePct: fee,
       ret,
       pnlUsd: proceeds - cost,
       feesUsd: buy.fee + sell.fee,

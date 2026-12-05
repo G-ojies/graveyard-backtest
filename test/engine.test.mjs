@@ -15,7 +15,7 @@ const C = 1_800_000_000; // created at, minute aligned
 const k = (min, o, h, l, c, v = 100) => [C + min * 60, o, h, l, c, v];
 
 // Zero-cost rules so price logic can be checked exactly.
-const free = { feePct: 0, networkFeeUsd: 0, positionUsd: 1, entryDelayMin: 60, minEntryVolumeUsd: 0, takeProfitPct: 50, stopLossPct: 30, maxHoldMin: 60 };
+const free = { curveFeePct: 0, ammFeePct: 0, networkFeeUsd: 0, positionUsd: 1, entryDelayMin: 60, minEntryVolumeUsd: 0, takeProfitPct: 50, stopLossPct: 30, maxHoldMin: 60 };
 const deep = [[C, 1e12, 1]]; // effectively infinite liquidity
 
 test('decision time rounds up to a whole minute', () => {
@@ -98,7 +98,7 @@ test('dead pool: no trades after entry exits at the standing pool price', () => 
 test('fees, slippage and network cost all reduce the return', () => {
   // reserve 2000 at entry and exit, flat price, $100 position, 1% fee, $0.5 network per swap
   const pool = { a: 'p', c: C, obs: [[C, 2000, 1]], k: [k(0, 1, 1, 1, 1)] };
-  const t = simulatePool(pool, { ...free, positionUsd: 100, feePct: 1, networkFeeUsd: 0.5 }).trade;
+  const t = simulatePool(pool, { ...free, positionUsd: 100, ammFeePct: 1, networkFeeUsd: 0.5 }).trade;
   const buyOut = (1000 * 99) / (1000 + 99);
   const sellIn = buyOut * 0.99;
   const sellOut = (1000 * sellIn) / (1000 + sellIn);
@@ -136,4 +136,37 @@ test('summary stats and drawdown', () => {
   assert.equal(res.stats.hitRate, 0.5);
   assert.equal(res.skipped['no trades before decision time'], 1);
   assert.ok(Math.abs(res.stats.meanReturn - 0.1) < 1e-9);
+});
+
+test('pump.fun curve depth follows from price and K', async () => {
+  const { depthAt } = await import('../public/js/engine.js');
+  const K = 30 * 1.073e9; // initial virtual SOL x virtual tokens
+  const sol = [[C - 7200, 40], [C - 3600, 50], [C, 999]]; // hour starts
+  const priceSol = 30 / 1.073e9; // launch price
+  const pool = { kind: 'curve', qs: 'SOL', curveK: K, sol };
+  // at C+60 the last completed hour is [C-3600, C) with close 50; the open hour is not used
+  const d = depthAt(pool, C + 60, priceSol * 50);
+  assert.ok(Math.abs(d - 2 * 30 * 50) < 1e-6);
+});
+
+test('AMM depth is scaled back from today by sqrt(price), drained pools are not modelled', async () => {
+  const { depthAt } = await import('../public/js/engine.js');
+  const pool = { kind: 'amm', qs: 'USD', fin: { r: 2000, pq: 4, qu: 1 } };
+  assert.ok(Math.abs(depthAt(pool, C, 1) - 1000) < 1e-9); // price 4x lower => quote reserve 2x lower
+  assert.equal(depthAt({ ...pool, fin: { r: 10, pq: 4, qu: 1 } }, C, 1), null);
+});
+
+test('curve fee applies to curve pools, AMM fee to the rest', () => {
+  const mk = (kind) => ({ a: 'p', kind, c: C, obs: deep, k: [k(0, 1, 1, 1, 1)] });
+  const r = { ...free, curveFeePct: 1, ammFeePct: 0 };
+  assert.equal(simulatePool(mk('curve'), r).trade.feePct, 1);
+  assert.equal(simulatePool(mk('amm'), r).trade.feePct, 0);
+});
+
+test('a curve that graduates during the hold exits at graduation', () => {
+  const pool = { a: 'p', c: C, g: C + 90 * 60, obs: deep, k: [k(0, 1, 1, 1, 1), k(70, 1, 1.2, 1, 1.2), k(100, 9, 9, 9, 9)] };
+  const t = simulatePool(pool, { ...free, takeProfitPct: 1000, maxHoldMin: 120 }).trade;
+  assert.equal(t.reason, 'curve graduated');
+  assert.equal(t.exitT, C + 90 * 60);
+  assert.equal(t.exitPrice, 1.2);
 });

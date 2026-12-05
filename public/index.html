@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graveyard: Solana pool backtests with the dead pools left in</title>
+<meta name="description" content="Backtest simple entry and exit rules on real Solana DEX pool history, including pools that died. Fees and slippage shown next to every result.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>Graveyard</h1>
+      <p class="sub">Backtest Solana pool strategies with the dead pools left in.</p>
+    </div>
+  </div>
+  <div class="dataset" id="datasetBadge">Loading dataset...</div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="bt">Backtest</button>
+  <button role="tab" aria-selected="false" data-tab="ex">My execution</button>
+  <button role="tab" aria-selected="false" data-tab="me">Data and method</button>
+</nav>
+
+<main>
+<section id="tab-bt" class="tab">
+  <form id="rules" class="panel rules" autocomplete="off">
+    <fieldset>
+      <legend>Universe</legend>
+      <div id="dexList" class="checks"></div>
+      <label>First-hour volume at least (USD)<input name="minEntryVolumeUsd" type="number" min="0" step="100" value="2000"></label>
+      <label>First-hour price change at least (%)<input name="minFirstHourChangePct" type="number" step="10" placeholder="off"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Rule</legend>
+      <label>Buy this many minutes after pool creation<input name="entryDelayMin" type="number" min="5" max="600" step="5" value="60"></label>
+      <label>Take profit (%)<input name="takeProfitPct" type="number" min="1" step="5" value="100"></label>
+      <label>Stop loss (%)<input name="stopLossPct" type="number" min="1" max="99" step="5" value="40"></label>
+      <label>Max hold (minutes)<input name="maxHoldMin" type="number" min="5" step="15" value="240"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Costs</legend>
+      <label>Position size (USD)<input name="positionUsd" type="number" min="1" step="10" value="100"></label>
+      <label>pump.fun curve fee per side (%)<input name="curveFeePct" type="number" min="0" step="0.05" value="1.25"></label>
+      <label>AMM pool fee per side (%)<input name="ammFeePct" type="number" min="0" step="0.05" value="0.25"></label>
+      <label>Network fee per swap (USD)<input name="networkFeeUsd" type="number" min="0" step="0.01" value="0.01"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Who counts as a survivor</legend>
+      <p class="hint">Token state at the snapshot, days after launch. This is what a token list built today would contain.</p>
+      <label>Token liquidity at least (USD)<input name="aliveLiq" type="number" min="0" step="1000" value="10000"></label>
+      <label>Token 24h volume at least (USD)<input name="aliveVol" type="number" min="0" step="500" value="1000"></label>
+    </fieldset>
+  </form>
+
+  <div class="results">
+    <div id="biasLine" class="bias" aria-live="polite"></div>
+    <div class="cards">
+      <article class="panel card" id="cardSurv"></article>
+      <article class="panel card" id="cardAll"></article>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3>Cumulative P&amp;L, trades in entry order</h3><div class="legend"><span class="sw surv"></span>Survivors only <span class="sw all"></span>All pools incl. dead</div></div>
+      <div id="equity" class="chart"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3>Trades (all pools)</h3><span id="skipped" class="muted small"></span></div>
+      <div class="table-wrap"><table id="trades"><thead><tr>
+        <th>Pool</th><th>DEX</th><th>Today</th><th>Entry (UTC)</th><th class="r">Entry price</th><th class="r">Depth</th><th class="r">Impact</th><th>Exit</th><th class="r">Price move</th><th class="r">Net return</th>
+      </tr></thead><tbody></tbody></table></div>
+      <button id="moreTrades" class="ghost" hidden>Show more</button>
+    </div>
+  </div>
+</section>
+
+<section id="tab-ex" class="tab" hidden>
+  <div class="panel narrow">
+    <h2>Replay my last 30 days</h2>
+    <p>Connect a Solana wallet, or paste any address. We read its recent swaps from Solana RPC and compare each fill with the CoinGecko pool price at the start of that minute. The difference is what the trade cost you: price impact, fees, tips and MEV together.</p>
+    <div class="row">
+      <button id="connect" class="primary">Connect wallet</button>
+      <span class="muted">or</span>
+      <input id="addr" placeholder="Wallet address" spellcheck="false">
+      <button id="runReplay">Replay</button>
+    </div>
+    <p class="hint">Read only. Nothing is signed. Public RPC limits us to the 40 most recent transactions.</p>
+    <div id="exStatus" class="muted" aria-live="polite"></div>
+  </div>
+  <div id="exSummary" class="cards"></div>
+  <div class="panel" id="exTablePanel" hidden>
+    <div class="table-wrap"><table id="fills"><thead><tr>
+      <th>Time (UTC)</th><th>Side</th><th>Token</th><th class="r">Amount</th><th class="r">Your price</th><th class="r">CoinGecko pool price</th><th class="r">Cost vs pool</th><th>Links</th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<section id="tab-me" class="tab" hidden>
+  <div class="panel narrow" id="method"></div>
+</section>
+</main>
+
+<dialog id="drawer">
+  <div class="drawer-head"><h3 id="dTitle"></h3><button id="dClose" class="ghost" aria-label="Close">Close</button></div>
+  <div id="dChart" class="chart tall"></div>
+  <div id="dBody"></div>
+</dialog>
+
+<footer>
+  <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>
+  <span>Solana pools only. Not financial advice. Past pool history, modelled costs.</span>
+</footer>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>
