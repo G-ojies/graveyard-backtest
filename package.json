@@ -1,0 +1,13 @@
+{
+  "name": "graveyard-backtest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/",
+    "collect": "node scripts/collect.mjs",
+    "build-dataset": "node scripts/build-dataset.mjs",
+    "dev": "vercel dev"
+  }
+}
