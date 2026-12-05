@@ -44,7 +44,7 @@ export default async function handler(req, res) {
           return null;
         }
         await new Promise((r) => setTimeout(r, 100));
-        return rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' }]);
+        return rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
       });
       const swaps = [];
       let failed = 0;
