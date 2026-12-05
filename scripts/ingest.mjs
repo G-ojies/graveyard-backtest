@@ -33,7 +33,10 @@ const num = (x) => (x == null || x === '' ? null : Number(x));
 const sig = (x, d = 6) => (x == null || !Number.isFinite(x) ? null : Number(x.toPrecision(d)));
 const rel = (r) => r?.data?.id?.replace(/^solana_/, '') ?? null;
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
-const runAt = new Date();
+// The first run fixes the snapshot time. Reruns reuse cached responses, so they keep it.
+const RUN_AT_FILE = path.join(ROOT, 'data/raw/run-at.txt');
+if (!fs.existsSync(RUN_AT_FILE)) fs.writeFileSync(RUN_AT_FILE, new Date().toISOString());
+const runAt = new Date(fs.readFileSync(RUN_AT_FILE, 'utf8').trim());
 
 // 1. discovery
 const found = new Map();
@@ -126,7 +129,7 @@ const step = Math.max(1, Math.floor(live.length / ONCHAIN_SAMPLE));
 const sample = live.filter((_, idx) => idx % step === 0).slice(0, ONCHAIN_SAMPLE);
 const checks = [];
 if (sample.length) {
-  const fresh = await cachedCall('onchain', `/networks/solana/pools/multi/${sample.map((p) => p.a).join(',')}?t=${Math.floor(runAt.getTime() / 60000)}`);
+  const fresh = await cachedCall('onchain', `/networks/solana/pools/multi/${sample.map((p) => p.a).join(',')}?t=${Math.floor(Date.now() / 60000)}`);
   const byAddr = Object.fromEntries((fresh.data || []).map((p) => [p.attributes.address, p.attributes]));
   for (const p of sample) {
     const a = byAddr[p.a];
@@ -171,7 +174,8 @@ const dataset = {
     pools: out.length,
     excluded_non_sol_usd_quote: excludedQuote,
     candles,
-    api_calls: { network: counts.network, served_from_disk_cache: counts.cached },
+    // every network call ever made for this dataset is one line in data/raw/calls.log
+    api_calls: { network: fs.readFileSync(path.join(ROOT, 'data/raw/calls.log'), 'utf8').split('\n').filter((l) => l.includes(' pro ') || l.includes(' keyless ')).length },
     endpoints: [
       'GET /onchain/pools/megafilter?networks=solana&pool_created_hour_min&pool_created_hour_max&sort=pool_created_at_desc&page',
       'GET /onchain/networks/solana/pools/{address}/ohlcv/minute?aggregate=1&limit=1000&currency=usd&before_timestamp',

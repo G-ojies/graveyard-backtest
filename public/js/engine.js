@@ -60,8 +60,11 @@ export function depthAt(pool, t, priceUsd) {
     return 2 * Math.sqrt(pq * pool.curveK) * qu;
   }
   const f = pool.fin;
-  if (!f || !(f.r >= DRAINED_USD) || !(f.pq > 0) || !(f.qu > 0)) return null;
-  const qNow = f.r / 2 / f.qu;
+  // CoinGecko can keep a stale pool reserve after liquidity is pulled; the token-level
+  // liquidity catches that, so the smaller of the two is used.
+  const rNow = Math.min(f?.r ?? 0, pool.tok?.tr ?? Infinity);
+  if (!f || !(rNow >= DRAINED_USD) || !(f.pq > 0) || !(f.qu > 0)) return null;
+  const qNow = rNow / 2 / f.qu;
   return 2 * qNow * Math.sqrt(pq / f.pq) * qu;
 }
 

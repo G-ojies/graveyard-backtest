@@ -154,6 +154,8 @@ test('AMM depth is scaled back from today by sqrt(price), drained pools are not 
   const pool = { kind: 'amm', qs: 'USD', fin: { r: 2000, pq: 4, qu: 1 } };
   assert.ok(Math.abs(depthAt(pool, C, 1) - 1000) < 1e-9); // price 4x lower => quote reserve 2x lower
   assert.equal(depthAt({ ...pool, fin: { r: 10, pq: 4, qu: 1 } }, C, 1), null);
+  // stale pool reserve but the token has no liquidity left: treated as drained
+  assert.equal(depthAt({ ...pool, tok: { tr: 0 } }, C, 1), null);
 });
 
 test('curve fee applies to curve pools, AMM fee to the rest', () => {
