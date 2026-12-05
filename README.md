@@ -1,0 +1,100 @@
+# Graveyard
+
+Backtest simple memecoin pool strategies on real Solana DEX history, with the dead pools left in.
+
+Most memecoin backtests start from tokens that still exist. The ones that rugged or faded are gone from the list, so the results look far better than anything you could have traded. CoinGecko keeps pools that died. Graveyard samples every new Solana pool in a fixed window, alive or dead, and runs your rule over all of them. The main screen shows the same rule twice: survivors only, and all pools. The gap between the two is the survivorship bias.
+
+The second tab checks your own trading. Connect a Solana wallet (or paste an address) and Graveyard reads your swaps from the last 30 days on chain, then compares each fill with the CoinGecko pool price at that minute. That is what your execution really cost.
+
+Live: __VERCEL_URL__
+
+Built from 1 Dec 2026 for the Long Tail hackathon.
+
+## Who it is for
+
+Solana traders and bot builders who test launch strategies ("buy one hour in if volume is above X, take profit at +Y%, stop at -Z%") and want numbers they can trust before risking money. Also anyone who wants to know how much slippage and fees they actually pay.
+
+## What it does
+
+- **Universe**: Solana pools created in a fixed 24 hour window, sampled hour by hour from the CoinGecko megafilter. Filter by DEX or launchpad (pump.fun curve, PumpSwap, Meteora, Raydium...) and by first-hour volume.
+- **Rule**: buy N minutes after pool creation if first-hour volume is above X (optional momentum filter), exit at +Y%, -Z% or after a max hold.
+- **Results**: trades, hit rate, median and mean net return, worst trade, max drawdown, total P&L. Fee, network cost and modelled slippage are printed next to every result, together with the return before costs.
+- **Survivors vs all**: side by side, plus the cumulative P&L of both. You set what counts as a survivor (token liquidity and 24h volume at the snapshot).
+- **Every trade row** opens the pool: one-minute candles with entry and exit marked, links to the pool on GeckoTerminal and Solscan, and a button that reads the pool on chain right now.
+- **My execution**: wallet swaps from Solana RPC, each compared with the CoinGecko pool price.
+- **Data and method**: dataset window, sampling, every assumption, the on-chain cross-check table and the exact endpoints.
+
+## How the numbers are made
+
+- Decision time = pool creation + delay, rounded up to the next minute. Entry filters only see candles that closed before it. No lookahead. Unit tests cover this.
+- Entry price = close of the last closed candle (an AMM price stands until someone trades).
+- Exits are checked on candles that start after entry. If one candle touches both the stop and the target, the stop is assumed first. A candle that opens past a level fills at its open.
+- pump.fun curves that graduate during the hold are valued at the last curve price (graduation time from CoinGecko token data).
+- Slippage: constant-product price impact for your position size on entry and exit.
+  - pump.fun curve: depth from the curve formula with K read on chain from the pump.fun Global account.
+  - AMM pools: today's reserve scaled back by the square root of the price ratio. This assumes no liquidity was added or removed, so it is an estimate and labelled as one. Pools drained below $50 today are skipped and counted on screen.
+- Fees per side and network cost are inputs. Defaults: 1.25% on the pump.fun curve (0.95% protocol fee read on chain, plus creator fee), 0.25% on AMM pools, $0.01 per swap. These are assumptions.
+
+## Finding: CoinGecko discovery forgets old dead pools
+
+`scripts/probe-retention.mjs` counts how many new pools the megafilter lists per minute at different ages. On 5 Dec 2026 it was 32 to 55 pools per minute for pools up to 7 days old and 1 to 5 per minute at 8 to 14 days. Dead pools stop being listed after about a week. So the dataset is sampled inside that window, and a rerun later will see a different window. Pool OHLCV for older pools still works when you know the address.
+
+## Setup
+
+Requires Node 20.
+
+```bash
+cp .env.example .env          # add COINGECKO_API_KEY (pro / analyst key)
+npm test                      # engine unit tests
+npm run ingest                # rebuild public/data/universe.json (about 2,000 API calls)
+npx vercel dev                # run the site and the api/ routes locally
+```
+
+Without a key, the live routes fall back to the keyless public API (`api.geckoterminal.com/api/v2`, same CoinGecko data, rate limited). The ingest needs the pro key because the megafilter is pro only. Every ingest response is cached in `data/raw/cache`, so reruns cost nothing, and `data/raw/calls.log` lists every call.
+
+Env vars: `COINGECKO_API_KEY`, optional `SOLANA_RPC_URL` (default: public mainnet RPC). The key stays on the server. The browser only calls our own `/api/*` routes.
+
+## How CoinGecko API is used
+
+Base: `https://pro-api.coingecko.com/api/v3` with header `x-cg-pro-api-key` (keyless fallback `https://api.geckoterminal.com/api/v2`). Client: `lib/cg.js`.
+
+| Endpoint | Where | Why |
+|---|---|---|
+| `GET /onchain/pools/megafilter?networks=solana&pool_created_hour_min&pool_created_hour_max&sort=pool_created_at_desc&page` | ingest | discover every new pool in each hour band, dead or alive; current reserve, volume and price |
+| `GET /onchain/networks/solana/pools/{address}/ohlcv/minute?aggregate=1&limit=1000&currency=usd&before_timestamp` | ingest | first 12 hours of one-minute candles per pool |
+| `GET /onchain/networks/solana/tokens/multi/{addresses}` | ingest | token liquidity and volume at the snapshot (survivor test), launchpad graduation time |
+| `GET /onchain/networks/solana/pools/{SOL-USDC pool}/ohlcv/hour` | ingest | SOL/USD by hour for the depth model |
+| `GET /onchain/networks/solana/pools/multi/{addresses}` | ingest | fresh prices for the on-chain cross-check |
+| `GET /onchain/networks/solana/pools/{address}` and `/trades` | `api/pool.js` | live pool view in the trade drawer |
+| `GET /onchain/networks/solana/tokens/{mint}/pools` | `api/fill-check.js` | find the pool to compare a wallet fill against |
+| `GET /onchain/networks/solana/pools/{address}/ohlcv/minute?...&token={mint}&before_timestamp` | `api/fill-check.js` | pool price at the start of the fill minute |
+
+## How Solana is used
+
+- **Every pool is a Solana DEX pool.** Prices, candles and liquidity are Solana onchain data.
+- **On-chain cross-check** (`lib/solana.js`): during ingest a sample of pump.fun curves and PumpSwap pools is read straight from mainnet (`getAccountInfo` on the bonding curve, `getTokenAccountsByOwner` on PumpSwap vaults) and compared with CoinGecko at the same moment. The table is on the Data and method tab. Every trade drawer can repeat the read live.
+- **Curve constants from chain**: the pump.fun Global account gives the initial virtual reserves (K) and the protocol fee used by the slippage model.
+- **Wallet**: connect Phantom, Solflare or any Wallet Standard wallet (no adapter libraries). Read only, nothing is signed.
+- **Execution replay**: `getSignaturesForAddress` + `getTransaction` (jsonParsed), parse the owner's token and SOL balance changes into swaps, then compare each fill with the CoinGecko pool price.
+
+## Screenshots
+
+See `docs/screenshots/`.
+
+## Limits
+
+- One 24 hour window of launches, first 12 hours of each pool. Rerun the ingest to sample another window.
+- AMM depth history is modelled, not observed. Curve depth is exact up to the fee.
+- The wallet replay reads at most 40 recent transactions on the public RPC and only compares swaps against SOL, USDC or USDT.
+- Not financial advice.
+
+## Layout
+
+```
+api/            Vercel functions: pool.js, wallet-swaps.js, fill-check.js, status.js
+lib/            cg.js (CoinGecko client), solana.js (RPC, pool decode, swap parse), cache.js, http.js
+public/         static site; js/engine.js is the backtest engine (shared with tests)
+public/data/    universe.json, the committed dataset (real API output, build time inside)
+scripts/        ingest.mjs, probe-retention.mjs
+test/           engine tests (node --test)
+```

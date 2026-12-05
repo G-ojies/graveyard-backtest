@@ -30,12 +30,18 @@ const cls = (x) => (x > 0 ? 'pos' : x < 0 ? 'neg' : '');
 const poolUrl = (a) => `https://www.geckoterminal.com/solana/pools/${a}`;
 
 // ---------- tabs ----------
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === name)));
+  document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${name}`));
+}
 document.querySelectorAll('.tabs button').forEach((b) =>
   b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-    document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${b.dataset.tab}`));
+    showTab(b.dataset.tab);
+    history.replaceState(null, '', b.dataset.tab === 'bt' ? location.pathname : `#${b.dataset.tab}`);
   })
 );
+const hashTab = location.hash.slice(1).split('?')[0];
+if (['bt', 'ex', 'me'].includes(hashTab)) showTab(hashTab);
 
 // ---------- data ----------
 let DATA = null;
@@ -55,6 +61,14 @@ async function load() {
   buildDexList();
   renderMethod();
   run();
+  // deep links: ?pool=<address> opens the drawer, ?wallet=<address> runs the replay
+  const qp = new URLSearchParams(location.search);
+  if (qp.get('pool')) openPool(qp.get('pool'));
+  if (qp.get('wallet')) {
+    showTab('ex');
+    $('#addr').value = qp.get('wallet');
+    replay();
+  }
 }
 
 function buildDexList() {
@@ -203,6 +217,7 @@ $('#rules').addEventListener('input', () => {
 // ---------- pool drawer ----------
 function openPool(addr) {
   const p = POOLS.find((x) => x.a === addr);
+  if (!p) return;
   const t = lastAll.trades.find((x) => x.pool === addr);
   $('#dTitle').textContent = `${p.n} (${p.dex})`;
   drawCandles($('#dChart'), p, t);
