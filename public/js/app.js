@@ -142,7 +142,7 @@ function renderCard(el, title, key, res, rules, who) {
   const s = res.stats;
   const stat = (k, v, c = '') => `<div class="stat"><div class="v ${c}">${v}</div><div class="k">${k}</div></div>`;
   el.innerHTML = `<h3><span class="sw ${key}" style="margin:0"></span>${title}</h3>
-  <p class="who">${who}</p>
+  <p class="who">${who}${s.trades && s.trades < 30 ? ` <b>Only ${s.trades} trades: a small sample.</b>` : ''}</p>
   <div class="stats">
     ${stat('Trades', s.trades.toLocaleString())}
     ${stat('Hit rate', s.trades ? pctPlain(s.hitRate * 100) : 'n/a')}

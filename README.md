@@ -6,23 +6,34 @@ Most memecoin backtests start from tokens that still exist. The ones that rugged
 
 The second tab checks your own trading. Connect a Solana wallet (or paste an address) and Graveyard reads your swaps from the last 30 days on chain, then compares each fill with the CoinGecko pool price at that minute. That is what your execution really cost.
 
-Live: __VERCEL_URL__
+Live: https://graveyard-backtest.vercel.app
 
 Built from 1 Dec 2026 for the Long Tail hackathon.
 
 ## Who it is for
 
-Solana traders and bot builders who test launch strategies ("buy one hour in if volume is above X, take profit at +Y%, stop at -Z%") and want numbers they can trust before risking money. Also anyone who wants to know how much slippage and fees they actually pay.
+Solana traders and bot builders who test launch strategies ("buy 30 minutes in if volume so far is above X, take profit at +Y%, stop at -Z%") and want numbers they can trust before risking money. Also anyone who wants to know how much slippage and fees they actually pay.
 
 ## What it does
 
-- **Universe**: Solana pools created in a fixed 24 hour window, sampled hour by hour from the CoinGecko megafilter. Filter by DEX or launchpad (pump.fun curve, PumpSwap, Meteora, Raydium...) and by first-hour volume.
-- **Rule**: buy N minutes after pool creation if first-hour volume is above X (optional momentum filter), exit at +Y%, -Z% or after a max hold.
+- **Universe**: Solana pools created in a fixed 24 hour window, sampled hour by hour from the CoinGecko megafilter. Filter by DEX or launchpad (pump.fun curve, PumpSwap, Meteora, Raydium...) and by volume traded before entry.
+- **Rule**: buy N minutes after pool creation if volume so far is above X (optional momentum filter), exit at +Y%, -Z% or after a max hold.
 - **Results**: trades, hit rate, median and mean net return, worst trade, max drawdown, total P&L. Fee, network cost and modelled slippage are printed next to every result, together with the return before costs.
 - **Survivors vs all**: side by side, plus the cumulative P&L of both. You set what counts as a survivor (token liquidity and 24h volume at the snapshot).
 - **Every trade row** opens the pool: one-minute candles with entry and exit marked, links to the pool on GeckoTerminal and Solscan, and a button that reads the pool on chain right now.
 - **My execution**: wallet swaps from Solana RPC, each compared with the CoinGecko pool price.
 - **Data and method**: dataset window, sampling, every assumption, the on-chain cross-check table and the exact endpoints.
+
+## The dataset in the repo
+
+`public/data/universe.json` is real CoinGecko API output, built on 5 Dec 2026 (snapshot 20:16 UTC):
+
+- 1,707 Solana pools created between 30 Nov 2026 20:02 and 1 Dec 2026 19:05 UTC (80 newest pools from each hour band, all DEXes, SOL or USDC/USDT quote; 197 pools with other quotes left out).
+- 13,393 one-minute candles covering the first 12 hours of each pool. Most pools trade for a few minutes and then never again.
+- With the default survivor rule (token liquidity of at least $5,000 four days later), 1,652 of the 1,707 pools (97%) are dead.
+- 1,894 CoinGecko API calls in total, every one listed in `data/raw/calls.log` during the build (not committed).
+
+With the default rule (buy 30 minutes in if volume in those 30 minutes is at least $5,000, +50% / -30% / 4 hours, $25 per trade) the survivors-only backtest shows a positive mean and a 37.5% hit rate on a handful of trades, while the same rule over all pools loses money with a hit rate near 12%. The exact figures are on the live page and change as you move the inputs.
 
 ## How the numbers are made
 
@@ -38,6 +49,10 @@ Solana traders and bot builders who test launch strategies ("buy one hour in if 
 ## Finding: CoinGecko discovery forgets old dead pools
 
 `scripts/probe-retention.mjs` counts how many new pools the megafilter lists per minute at different ages. On 5 Dec 2026 it was 32 to 55 pools per minute for pools up to 7 days old and 1 to 5 per minute at 8 to 14 days. Dead pools stop being listed after about a week. So the dataset is sampled inside that window, and a rerun later will see a different window. Pool OHLCV for older pools still works when you know the address.
+
+## Finding: CoinGecko prices of quiet pools can be stale
+
+The on-chain cross-check reads pools straight from Solana. pump.fun curves matched CoinGecko within about 0.1% (median). For PumpSwap pools from the window that had gone quiet, CoinGecko's last price and the vault ratio differed a lot, and one pool (XTEN) still showed about $185k of reserve on CoinGecko while its vaults were empty on chain. Busy PumpSwap pools we spot-checked matched within 1 to 4%. The app shows these gaps instead of hiding them, flags drained pools in the trade drawer, and uses token-level liquidity to catch stale pool reserves.
 
 ## Setup
 
@@ -84,7 +99,7 @@ See `docs/screenshots/`.
 ## Limits
 
 - One 24 hour window of launches, first 12 hours of each pool. Rerun the ingest to sample another window.
-- AMM depth history is modelled, not observed. Curve depth is exact up to the fee.
+- AMM depth history is modelled from today's reserve, not observed, and today's CoinGecko reserve can be stale for quiet pools. Curve depth is exact up to the fee.
 - The wallet replay reads at most 40 recent transactions on the public RPC and only compares swaps against SOL, USDC or USDT.
 - Not financial advice.
 
