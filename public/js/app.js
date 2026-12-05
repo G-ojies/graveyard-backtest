@@ -296,7 +296,7 @@ function renderMethod() {
       return `<tr><td><a href="${poolUrl(c.a)}" target="_blank" rel="noopener">${esc(c.n)}</a></td><td>${esc(c.kind)}</td><td class="r">${price(c.cg_price_quote)}</td><td class="r">${price(c.chain_price_quote)}</td><td class="r">${d == null ? 'n/a' : d.toFixed(2) + '%'}</td><td class="r">${usdShort(c.cg_reserve_usd)}</td><td class="r">${usdShort(c.chain_depth_usd)}</td></tr>`;
     })
     .join('');
-  const dead = POOLS.filter((p) => !isAlive(p, 10000, 1000)).length;
+  const dead = POOLS.filter((p) => !isAlive(p, 5000, 0)).length;
   $('#method').innerHTML = `
   <h2>Data and method</h2>
   <p>${esc(m.sampling)}</p>

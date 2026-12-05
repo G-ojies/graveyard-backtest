@@ -31,19 +31,19 @@
     <fieldset>
       <legend>Universe</legend>
       <div id="dexList" class="checks"></div>
-      <label>First-hour volume at least (USD)<input name="minEntryVolumeUsd" type="number" min="0" step="100" value="2000"></label>
+      <label>First-hour volume at least (USD)<input name="minEntryVolumeUsd" type="number" min="0" step="500" value="5000"></label>
       <label>First-hour price change at least (%)<input name="minFirstHourChangePct" type="number" step="10" placeholder="off"></label>
     </fieldset>
     <fieldset>
       <legend>Rule</legend>
-      <label>Buy this many minutes after pool creation<input name="entryDelayMin" type="number" min="5" max="600" step="5" value="60"></label>
-      <label>Take profit (%)<input name="takeProfitPct" type="number" min="1" step="5" value="100"></label>
-      <label>Stop loss (%)<input name="stopLossPct" type="number" min="1" max="99" step="5" value="40"></label>
+      <label>Buy this many minutes after pool creation<input name="entryDelayMin" type="number" min="5" max="600" step="5" value="30"></label>
+      <label>Take profit (%)<input name="takeProfitPct" type="number" min="1" step="5" value="50"></label>
+      <label>Stop loss (%)<input name="stopLossPct" type="number" min="1" max="99" step="5" value="30"></label>
       <label>Max hold (minutes)<input name="maxHoldMin" type="number" min="5" step="15" value="240"></label>
     </fieldset>
     <fieldset>
       <legend>Costs</legend>
-      <label>Position size (USD)<input name="positionUsd" type="number" min="1" step="10" value="100"></label>
+      <label>Position size (USD)<input name="positionUsd" type="number" min="1" step="5" value="25"></label>
       <label>pump.fun curve fee per side (%)<input name="curveFeePct" type="number" min="0" step="0.05" value="1.25"></label>
       <label>AMM pool fee per side (%)<input name="ammFeePct" type="number" min="0" step="0.05" value="0.25"></label>
       <label>Network fee per swap (USD)<input name="networkFeeUsd" type="number" min="0" step="0.01" value="0.01"></label>
@@ -51,8 +51,8 @@
     <fieldset>
       <legend>Who counts as a survivor</legend>
       <p class="hint">Token state at the snapshot, days after launch. This is what a token list built today would contain.</p>
-      <label>Token liquidity at least (USD)<input name="aliveLiq" type="number" min="0" step="1000" value="10000"></label>
-      <label>Token 24h volume at least (USD)<input name="aliveVol" type="number" min="0" step="500" value="1000"></label>
+      <label>Token liquidity at least (USD)<input name="aliveLiq" type="number" min="0" step="1000" value="5000"></label>
+      <label>Token 24h volume at least (USD)<input name="aliveVol" type="number" min="0" step="100" value="0"></label>
     </fieldset>
   </form>
 
