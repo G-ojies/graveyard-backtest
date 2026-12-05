@@ -6,8 +6,8 @@ DESIGN.md
 BRIEF.md
 .env
 .env.*
-data/
-test/
-scripts/
-docs/
+/data/
+/test/
+/scripts/
+/docs/
 *.log
