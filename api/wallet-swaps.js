@@ -5,6 +5,7 @@ import { send, isAddress, cached } from '../lib/http.js';
 
 const MAX_SIGS = 120;
 const MAX_TX = 40;
+const BUDGET_MS = 40_000; // stay inside the function time limit and return what we have
 
 async function pool(items, n, fn) {
   const out = new Array(items.length);
@@ -35,13 +36,20 @@ export default async function handler(req, res) {
       const sigs = await rpc('getSignaturesForAddress', [address, { limit: MAX_SIGS, commitment: 'confirmed' }]);
       const recent = sigs.filter((s) => !s.err && s.blockTime && s.blockTime >= since);
       const picked = recent.slice(0, MAX_TX);
-      const txs = await pool(picked, 1, async (s) => {
-        await new Promise((r) => setTimeout(r, 120));
+      const started = Date.now();
+      let timedOut = 0;
+      const txs = await pool(picked, 2, async (s) => {
+        if (Date.now() - started > BUDGET_MS) {
+          timedOut++;
+          return null;
+        }
+        await new Promise((r) => setTimeout(r, 100));
         return rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' }]);
       });
       const swaps = [];
       let failed = 0;
       for (const tx of txs) {
+        if (tx === null) continue;
         if (!tx || tx.error) {
           failed++;
           continue;
@@ -54,7 +62,8 @@ export default async function handler(req, res) {
         days,
         signatures_seen: sigs.length,
         in_window: recent.length,
-        transactions_read: picked.length - failed,
+        transactions_read: picked.length - failed - timedOut,
+        skipped_for_time: timedOut,
         read_errors: failed,
         capped: recent.length > MAX_TX,
         swaps,

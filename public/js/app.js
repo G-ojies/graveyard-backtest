@@ -248,10 +248,13 @@ async function chainCheck(p) {
     const c = j.onchain || {};
     const chainPx = c.price_sol;
     const diff = chainPx && j.price_quote ? (j.price_quote / chainPx - 1) * 100 : null;
+    const chainDepth = c.supported && j.quote_usd ? 2 * c.quote_sol * j.quote_usd : null;
+    const stale = chainDepth != null && j.reserve_in_usd > 1000 && chainDepth < j.reserve_in_usd * 0.05;
     out.innerHTML = `<dl class="kv">
       <dt>CoinGecko now</dt><dd>price ${price(j.price_quote)} SOL, reserve ${usdShort(j.reserve_in_usd)}, ${j.tx_h24} trades in 24h</dd>
       <dt>On chain now</dt><dd>${c.supported ? `${esc(c.kind)}: ${c.quote_sol.toFixed(3)} SOL on the quote side, price ${price(chainPx)} SOL${c.complete ? ', curve complete' : ''}` : esc(c.note || 'not supported')}</dd>
-      ${diff != null ? `<dt>Price difference</dt><dd>${diff.toFixed(2)}% (CoinGecko vs chain; small gaps are trades between the two reads)</dd>` : ''}
+      ${stale ? `<dt>Warning</dt><dd class="neg">The pool vaults are almost empty on chain (${usdShort(chainDepth)}) while CoinGecko still reports ${usdShort(j.reserve_in_usd)}. Liquidity was pulled. Treat this pool as dead.</dd>` : ''}
+      ${diff != null && !stale ? `<dt>Price difference</dt><dd>${diff.toFixed(2)}% (CoinGecko vs chain; small gaps are trades between the two reads)</dd>` : ''}
       <dt>Recent trades</dt><dd>${j.trades.length ? j.trades.slice(0, 5).map((t) => `${t.kind} ${usd(t.usd, 2)} ${t.t.slice(5, 16).replace('T', ' ')}`).join(' · ') : 'none in the last 24h'}</dd>
     </dl>`;
   } catch (e) {
@@ -356,7 +359,7 @@ async function replay() {
     return;
   }
   const swaps = j.swaps;
-  st.textContent = `${j.transactions_read} transactions read${j.capped ? ' (capped)' : ''}${j.read_errors ? `, ${j.read_errors} could not be read` : ''}. ${swaps.length} swaps found. Comparing each with CoinGecko...`;
+  st.textContent = `${j.transactions_read} transactions read${j.capped ? ' (capped)' : ''}${j.read_errors ? `, ${j.read_errors} could not be read` : ''}${j.skipped_for_time ? `, ${j.skipped_for_time} skipped to stay inside the time limit` : ''}. ${swaps.length} swaps found. Comparing each with CoinGecko...`;
   if (!swaps.length) return;
   $('#exTablePanel').hidden = false;
   const tbody = $('#fills tbody');
