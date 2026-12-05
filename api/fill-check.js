@@ -34,8 +34,8 @@ export default async function handler(req, res) {
     const wantSol = counter === 'SOL';
     const candidates = list
       .filter((p) => (p.base === mint || p.quote === mint))
-      .filter((p) => !wantSol || p.base === WSOL || p.quote === WSOL)
-      .sort((a, b) => b.reserve - a.reserve);
+      .filter((p) => !wantSol || p.base === WSOL || p.quote === WSOL);
+    // CoinGecko returns the token's pools ranked by activity; the first match is the main pool.
     const pool = candidates[0];
     if (!pool) return send(res, 200, { status: 'no comparable pool', calls });
     const minute = Math.floor(t / 60) * 60;
