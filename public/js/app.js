@@ -270,7 +270,7 @@ async function chainCheck(p) {
     const sideTxt = c.kind === 'pump.fun bonding curve' ? 'virtual SOL on the curve' : 'SOL in the pool vault';
     out.innerHTML = `<dl class="kv">
       <dt>CoinGecko now</dt><dd>price ${price(j.price_quote)} SOL, reserve ${usdShort(j.reserve_in_usd)}, ${j.tx_h24} trades in 24h</dd>
-      <dt>On chain now</dt><dd>${c.supported ? `${esc(c.kind)}: ${c.quote_sol.toFixed(3)} ${sideTxt}${chainDepth != null ? ` (depth ${usdShort(chainDepth)})` : ''}, ${chainPx ? `price ${price(chainPx)} SOL` : 'no chain price'}${c.complete ? ', curve complete' : ''}` : esc(c.note || 'not supported')}</dd>
+      <dt>On chain now</dt><dd>${c.supported ? `${esc(c.kind)}: ${c.quote_sol.toFixed(3)} ${sideTxt}${c.virtual_sol ? ` plus ${c.virtual_sol.toFixed(3)} virtual SOL` : ''}${chainDepth != null ? ` (depth ${usdShort(chainDepth)})` : ''}, ${chainPx ? `price ${price(chainPx)} SOL` : 'no chain price'}${c.complete ? ', curve complete' : ''}` : esc(c.note || 'not supported')}</dd>
       ${drained ? `<dt>Drained</dt><dd class="neg">CoinGecko lists ${usdShort(j.reserve_in_usd)} reserve, but the vaults on chain hold ${usdShort(chainDepth)}. Liquidity was pulled. Treat this pool as dead.</dd>` : ''}
       <dt>Price difference</dt><dd>${diff != null ? `${diff.toFixed(2)}% (CoinGecko vs chain; small gaps are trades between the two reads)` : esc(diffWhy)}</dd>
       <dt>Recent trades</dt><dd>${j.trades.length ? j.trades.slice(0, 5).map((t) => `${t.kind} ${usd(t.usd, 2)} ${t.t.slice(5, 16).replace('T', ' ')}`).join(' · ') : 'none in the last 24h'}</dd>
