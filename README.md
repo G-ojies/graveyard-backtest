@@ -50,9 +50,11 @@ With the default rule (buy 30 minutes in if volume in those 30 minutes is at lea
 
 `scripts/probe-retention.mjs` counts how many new pools the megafilter lists per minute at different ages. On 5 Dec 2026 it was 32 to 55 pools per minute for pools up to 7 days old and 1 to 5 per minute at 8 to 14 days. Dead pools stop being listed after about a week. So the dataset is sampled inside that window, and a rerun later will see a different window. Pool OHLCV for older pools still works when you know the address.
 
-## Finding: CoinGecko prices of quiet pools can be stale
+## Finding: prices match on chain, but a pool reserve can be stale
 
-The on-chain cross-check reads pools straight from Solana. pump.fun curves matched CoinGecko within about 0.1% (median). For PumpSwap pools from the window that had gone quiet, CoinGecko's last price and the vault ratio differed a lot, and one pool (XTEN) still showed about $185k of reserve on CoinGecko while its vaults were empty on chain. Busy PumpSwap pools we spot-checked matched within 1 to 4%. The app shows these gaps instead of hiding them, flags drained pools in the trade drawer, and uses token-level liquidity to catch stale pool reserves.
+The on-chain cross-check reads pools straight from Solana and compares them with CoinGecko at the same moment. In the check run on 6 Dec 2026, 11 pump.fun curves matched CoinGecko with a median gap of 0.10%; 10 of them were within 0.61% and one was 7.6% apart. 5 PumpSwap pools matched with a median gap of 1.73% and all within 2.1%. PumpSwap prices count the pool's virtual SOL reserve (about 17.6 SOL on graduated pools, stored in the pool account), as the program does when it prices a swap.
+
+The reserve figure is where CoinGecko can be stale. One pool, XTEN/SOL, still shows about $185k of reserve on CoinGecko while its vaults on chain hold less than $1. The trade drawer flags pools like this as drained, and the backtest uses token-level liquidity to catch stale pool reserves.
 
 ## Setup
 
@@ -87,7 +89,7 @@ Base: `https://pro-api.coingecko.com/api/v3` with header `x-cg-pro-api-key` (key
 ## How Solana is used
 
 - **Every pool is a Solana DEX pool.** Prices, candles and liquidity are Solana onchain data.
-- **On-chain cross-check** (`lib/solana.js`): during ingest a sample of pump.fun curves and PumpSwap pools is read straight from mainnet (`getAccountInfo` on the bonding curve, `getTokenAccountsByOwner` on PumpSwap vaults) and compared with CoinGecko at the same moment. The table is on the Data and method tab. Every trade drawer can repeat the read live.
+- **On-chain cross-check** (`lib/solana.js`): during ingest a sample of pump.fun curves and PumpSwap pools is read straight from mainnet (`getAccountInfo` on the bonding curve or PumpSwap pool account, `getMultipleAccounts` on the PumpSwap vaults; PumpSwap pools are read in either mint order and include their virtual SOL reserve) and compared with CoinGecko at the same moment. The table is on the Data and method tab. Every trade drawer can repeat the read live.
 - **Curve constants from chain**: the pump.fun Global account gives the initial virtual reserves (K) and the protocol fee used by the slippage model.
 - **Wallet**: connect Phantom, Solflare or any Wallet Standard wallet (no adapter libraries). Read only, nothing is signed.
 - **Execution replay**: `getSignaturesForAddress` + `getTransaction` (jsonParsed), parse the owner's token and SOL balance changes into swaps, then compare each fill with the CoinGecko pool price.
@@ -110,6 +112,6 @@ api/            Vercel functions: pool.js, wallet-swaps.js, fill-check.js, statu
 lib/            cg.js (CoinGecko client), solana.js (RPC, pool decode, swap parse), cache.js, http.js
 public/         static site; js/engine.js is the backtest engine (shared with tests)
 public/data/    universe.json, the committed dataset (real API output, build time inside)
-scripts/        ingest.mjs, probe-retention.mjs
+scripts/        ingest.mjs, probe-retention.mjs, recheck-onchain.mjs (redo only the on-chain cross-check)
 test/           engine tests (node --test)
 ```

@@ -349,10 +349,10 @@ function renderMethod() {
     <li>Fees per side and network cost are inputs. The defaults are assumptions, shown next to every result.</li>
   </ul>
   <h3>On-chain cross-check</h3>
-  <p>For a sample of pools we read the pool account straight from Solana mainnet and compared it with CoinGecko at the same moment.</p>
+  <p>For a sample of pools we read the pool account straight from Solana mainnet and compared it with CoinGecko at the same moment${checks.length ? ` (checked ${esc(checks[0].checked_at.slice(0, 16).replace('T', ' '))} UTC)` : ''}.</p>
   <div class="table-wrap"><table><thead><tr><th>Pool</th><th>Type</th><th class="r">CoinGecko price (SOL)</th><th class="r">On-chain price (SOL)</th><th class="r">Diff</th><th class="r">CoinGecko reserve</th><th class="r">On-chain depth</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No checks in this build.</td></tr>'}</tbody></table></div>
   <p>${crossSummary(checks)}</p>
-  <p class="small muted">On-chain depth is 2 x the SOL side (virtual SOL for curves). CoinGecko reports a different reserve figure for curves, which is why we model curve depth from K instead. Where the gap is large, the pool has gone quiet and CoinGecko still shows its last traded price while the vaults hold something else. That is one more reason the trade drawer can re-read any pool on chain.</p>
+  <p class="small muted">On-chain price for a curve is virtual SOL / virtual tokens. For a PumpSwap pool it is (SOL in the vault + the pool's virtual SOL reserve) / tokens in the vault, which is how the program prices swaps. On-chain depth is 2 x the SOL side: virtual SOL for curves, real SOL in the vault for PumpSwap. CoinGecko reports a different reserve figure for curves, which is why we model curve depth from K instead. The trade drawer can re-read any pool on chain, and flags a pool as drained when its vaults hold almost nothing while CoinGecko still lists a reserve.</p>
   <h3>CoinGecko endpoints used</h3>
   <ul>${m.endpoints.map((e) => `<li><code>${esc(e)}</code></li>`).join('')}<li><code>GET /onchain/networks/solana/pools/{address}</code> and <code>/trades</code> (live pool view)</li><li><code>GET /onchain/networks/solana/tokens/{mint}/pools</code> and pool <code>ohlcv/minute</code> (execution check)</li></ul>
   <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a></p>`;
