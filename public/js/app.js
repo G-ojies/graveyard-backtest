@@ -1,4 +1,4 @@
-import { backtest, DEFAULT_RULES } from './engine.js';
+import { backtest, DEFAULT_RULES, isDrained } from './engine.js';
 import { connectWallet } from './wallet.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -13,6 +13,7 @@ const usdShort = (x) => {
   const a = Math.abs(x);
   if (a >= 1e6) return `$${(x / 1e6).toFixed(2)}M`;
   if (a >= 1e3) return `$${(x / 1e3).toFixed(1)}k`;
+  if (a > 0 && a < 1) return 'under $1';
   return `$${x.toFixed(0)}`;
 };
 function price(x) {
@@ -222,12 +223,20 @@ function openPool(addr) {
   $('#dTitle').textContent = `${p.n} (${p.dex})`;
   drawCandles($('#dChart'), p, t);
   const tok = p.tok || {};
+  const check = (DATA.meta.onchain_checks || []).find((c) => c.a === p.a && c.supported);
+  let snapDrained = '';
+  if (check && isDrained(check.cg_reserve_usd, check.chain_depth_usd)) {
+    snapDrained = `CoinGecko lists ${usdShort(check.cg_reserve_usd)} reserve, but the vaults on chain held ${usdShort(check.chain_depth_usd)} when this dataset was built.`;
+  } else if (isDrained(p.fin?.r, tok.tr)) {
+    snapDrained = `CoinGecko lists ${usdShort(p.fin?.r)} pool reserve, but its token liquidity for this coin is ${usdShort(tok.tr)}. The pool looks emptied. Reading the vaults on chain below.`;
+  }
   $('#dBody').innerHTML = `<dl class="kv">
     <dt>Pool</dt><dd><a href="${poolUrl(p.a)}" target="_blank" rel="noopener">${esc(p.a)}</a></dd>
     <dt>Created</dt><dd>${new Date(p.c * 1000).toISOString().replace('T', ' ').slice(0, 19)} UTC</dd>
     <dt>Candles in window</dt><dd>${p.k.length} one-minute candles over ${DATA.meta.horizon_hours}h</dd>
     ${t ? `<dt>Trade</dt><dd>entry ${price(t.entryPrice)} at ${utc(t.entryT)}, exit ${price(t.exitPrice)} at ${utc(t.exitT)} (${esc(t.reason)}), depth ${usdShort(t.entryLiquidityUsd)} then ${usdShort(t.exitLiquidityUsd)}, net ${pct(t.ret)}</dd>` : ''}
     <dt>Today (snapshot)</dt><dd>pool reserve ${usdShort(p.fin?.r)}, pool 24h volume ${usdShort(p.fin?.v24)}, token liquidity ${usdShort(tok.tr)}, token 24h volume ${usdShort(tok.tv)}</dd>
+    ${snapDrained ? `<dt>Drained</dt><dd class="neg">${snapDrained}</dd>` : ''}
     ${tok.lp ? `<dt>Launchpad</dt><dd>${tok.lp.done ? `graduated ${tok.lp.at ? utc(tok.lp.at) : ''}` : `${tok.lp.pct ?? 0}% of curve filled, never graduated`}</dd>` : ''}
     <dt>Links</dt><dd><a href="${poolUrl(p.a)}" target="_blank" rel="noopener">Pool on GeckoTerminal</a> · <a href="https://solscan.io/account/${esc(p.a)}" target="_blank" rel="noopener">Pool account on Solscan</a> · <a href="https://solscan.io/token/${esc(p.m)}" target="_blank" rel="noopener">Token</a></dd>
   </dl>
@@ -235,6 +244,7 @@ function openPool(addr) {
   <p class="small muted">Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a>. Chain reads via Solana RPC.</p>`;
   $('#chainNow').addEventListener('click', () => chainCheck(p));
   $('#drawer').showModal();
+  if (snapDrained && !check) chainCheck(p);
 }
 $('#dClose').addEventListener('click', () => $('#drawer').close());
 
@@ -246,15 +256,23 @@ async function chainCheck(p) {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status);
     const c = j.onchain || {};
-    const chainPx = c.price_sol;
-    const diff = chainPx && j.price_quote ? (j.price_quote / chainPx - 1) * 100 : null;
-    const chainDepth = c.supported && j.quote_usd ? 2 * c.quote_sol * j.quote_usd : null;
-    const stale = chainDepth != null && j.reserve_in_usd > 1000 && chainDepth < j.reserve_in_usd * 0.05;
+    const chainPx = c.supported && c.price_sol > 0 ? c.price_sol : null;
+    const chainDepth = j.chain_depth_usd ?? null;
+    const drained = isDrained(j.reserve_in_usd, chainDepth);
+    const diff = chainPx && j.price_quote > 0 && !drained ? (j.price_quote / chainPx - 1) * 100 : null;
+    let diffWhy = '';
+    if (diff == null) {
+      if (drained) diffWhy = 'No comparison: the vaults are empty, so any chain price is only leftover dust.';
+      else if (!c.supported) diffWhy = `No comparison: ${c.note || 'this pool type cannot be read on chain yet.'}`;
+      else if (!chainPx) diffWhy = `No comparison: ${c.note || 'no chain price.'}`;
+      else diffWhy = 'No comparison: CoinGecko has no current price for this pool.';
+    }
+    const sideTxt = c.kind === 'pump.fun bonding curve' ? 'virtual SOL on the curve' : 'SOL in the pool vault';
     out.innerHTML = `<dl class="kv">
       <dt>CoinGecko now</dt><dd>price ${price(j.price_quote)} SOL, reserve ${usdShort(j.reserve_in_usd)}, ${j.tx_h24} trades in 24h</dd>
-      <dt>On chain now</dt><dd>${c.supported ? `${esc(c.kind)}: ${c.quote_sol.toFixed(3)} SOL on the quote side, price ${price(chainPx)} SOL${c.complete ? ', curve complete' : ''}` : esc(c.note || 'not supported')}</dd>
-      ${stale ? `<dt>Warning</dt><dd class="neg">The pool vaults are almost empty on chain (${usdShort(chainDepth)}) while CoinGecko still reports ${usdShort(j.reserve_in_usd)}. Liquidity was pulled. Treat this pool as dead.</dd>` : ''}
-      ${diff != null && !stale ? `<dt>Price difference</dt><dd>${diff.toFixed(2)}% (CoinGecko vs chain; small gaps are trades between the two reads)</dd>` : ''}
+      <dt>On chain now</dt><dd>${c.supported ? `${esc(c.kind)}: ${c.quote_sol.toFixed(3)} ${sideTxt}${chainDepth != null ? ` (depth ${usdShort(chainDepth)})` : ''}, ${chainPx ? `price ${price(chainPx)} SOL` : 'no chain price'}${c.complete ? ', curve complete' : ''}` : esc(c.note || 'not supported')}</dd>
+      ${drained ? `<dt>Drained</dt><dd class="neg">CoinGecko lists ${usdShort(j.reserve_in_usd)} reserve, but the vaults on chain hold ${usdShort(chainDepth)}. Liquidity was pulled. Treat this pool as dead.</dd>` : ''}
+      <dt>Price difference</dt><dd>${diff != null ? `${diff.toFixed(2)}% (CoinGecko vs chain; small gaps are trades between the two reads)` : esc(diffWhy)}</dd>
       <dt>Recent trades</dt><dd>${j.trades.length ? j.trades.slice(0, 5).map((t) => `${t.kind} ${usd(t.usd, 2)} ${t.t.slice(5, 16).replace('T', ' ')}`).join(' · ') : 'none in the last 24h'}</dd>
     </dl>`;
   } catch (e) {

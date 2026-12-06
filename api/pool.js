@@ -20,7 +20,9 @@ export default async function handler(req, res) {
     } catch (e) {
       chain = { supported: false, note: 'RPC error: ' + e.message };
     }
+    // CoinGecko's quote token for a SOL pool is SOL, whatever order the pool uses on chain.
     const solUsd = Number(a.quote_token_price_usd) || null;
+    const chainDepthUsd = chain?.supported && solUsd ? 2 * chain.quote_sol * solUsd : null;
     send(res, 200, {
       address,
       name: a.name,
@@ -38,7 +40,8 @@ export default async function handler(req, res) {
         tx: t.attributes.tx_hash,
       })),
       onchain: chain,
-      calls: [publicLabel(onchainUrl(poolPath)), publicLabel(onchainUrl(tradesPath)), 'Solana RPC getAccountInfo / getTokenAccountsByOwner'],
+      chain_depth_usd: chainDepthUsd,
+      calls: [publicLabel(onchainUrl(poolPath)), publicLabel(onchainUrl(tradesPath)), 'Solana RPC getAccountInfo / getMultipleAccounts'],
       fetched_at: new Date().toISOString(),
     }, 30);
   } catch (e) {

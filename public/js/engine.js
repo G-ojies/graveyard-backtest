@@ -50,6 +50,13 @@ export function quoteUsdAt(pool, t) {
 //    drained today (< $50 reserve) return null: their history cannot be modelled.
 //  - pools with reserve observations (pool.obs) use the latest observation at or before t.
 export const DRAINED_USD = 50;
+// A pool is flagged drained when CoinGecko still lists a real reserve but the
+// actual depth (vaults read on chain, or token-level liquidity) is near zero:
+// under $50, or under 5% of the listed reserve.
+export function isDrained(listedReserveUsd, actualDepthUsd) {
+  if (!(listedReserveUsd > 1000) || actualDepthUsd == null || !Number.isFinite(actualDepthUsd)) return false;
+  return actualDepthUsd < DRAINED_USD || actualDepthUsd < listedReserveUsd * 0.05;
+}
 export function depthAt(pool, t, priceUsd) {
   if (pool.obs) return liquidityAt(pool.obs, t);
   const qu = quoteUsdAt(pool, t);
